@@ -8,6 +8,7 @@ import { RETENCION_USA, IMPUESTO_CHEQUE, FACTOR_NETO_DIVIDENDO } from '@/lib/ret
 import { formatMoney, formatPercent } from '@/lib/format';
 import { useIsMobile } from '@/lib/useIsMobile';
 import Segmented from './Segmented';
+import LogoTicker from './LogoTicker';
 import { Cargando } from './Estados';
 
 interface Props {
@@ -88,40 +89,6 @@ function celdasDelMes(year: number, mesIdx: number): (number | null)[] {
   for (let d = 1; d <= diasEnMes; d++) celdas.push(d);
   while (celdas.length % 7 !== 0) celdas.push(null);
   return celdas;
-}
-
-// Logos de acciones/ETF vía Financial Modeling Prep (URL pública directa por ticker,
-// sin API key). Los bonos ARG no tienen logo: caen al fallback de inicial.
-function logoUrlDe(ticker: string): string {
-  return `https://financialmodelingprep.com/image-stock/${encodeURIComponent(ticker)}.png`;
-}
-
-function LogoTicker({ ticker, conLogo, size }: { ticker: string; conLogo: boolean; size: number }) {
-  const [error, setError] = useState(false);
-  if (!conLogo || error) {
-    return (
-      <div style={{
-        width: size, height: size, borderRadius: '50%', background: 'var(--chip-hover)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: size * 0.42, fontWeight: 600, color: 'var(--text-sec)', flexShrink: 0,
-      }}>
-        {ticker[0]}
-      </div>
-    );
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={logoUrlDe(ticker)}
-      alt={ticker}
-      width={size}
-      height={size}
-      loading="lazy"
-      decoding="async"
-      onError={() => setError(true)}
-      style={{ borderRadius: '50%', flexShrink: 0, objectFit: 'contain', background: '#fff' }}
-    />
-  );
 }
 
 // Los bonos ARG (renta/amortización) no tienen logo de empresa; el resto sí.

@@ -1,0 +1,175 @@
+'use client';
+
+// Mapa de la semana de la vista Brief: un rectángulo por activo del brief que
+// está en la cartera. El tamaño es su peso en la cartera y el color, cuánto se
+// movió en la semana del brief (verde sube, rojo baja, más intenso cuanto más
+// se movió), como el mapa de calor de Bolsa en iOS. Tocar un rectángulo lleva
+// a la ficha del activo.
+//
+// Misma construcción que TreemapChart: base oscura en los dos temas y el color
+// encima con opacidad, para que el texto blanco contraste siempre.
+
+import { useState } from 'react';
+import { Treemap, ResponsiveContainer, Tooltip, type TooltipContentProps } from 'recharts';
+import { formatPercent } from '@/lib/format';
+import { logoUrlDe } from './LogoTicker';
+
+export interface CeldaMapa {
+  ticker: string;
+  /** Tenencia en USD: solo define el área relativa, no se muestra. */
+  peso: number;
+  /** Fracción de la cartera total (0.042 = 4,2%). */
+  pesoCartera: number;
+  /** Variación de la semana en la moneda elegida, tanto por uno; null = sin dato. */
+  variacion: number | null;
+  rolLabel: string;
+  nota?: string;
+}
+
+/** Variación a partir de la cual el color satura. ±5% en una semana ya es mucho. */
+const SATURA = 0.05;
+
+function colorDe(v: number | null): { fill: string; opacidad: number } {
+  if (v == null) return { fill: 'var(--muted)', opacidad: 0.22 };
+  const intensidad = Math.min(Math.abs(v) / SATURA, 1);
+  return { fill: v >= 0 ? 'var(--up)' : 'var(--down)', opacidad: 0.2 + intensidad * 0.7 };
+}
+
+const pct = (v: number | null) => formatPercent(v == null ? null : v * 100, { decimals: 1 });
+
+interface PropsCelda {
+  x?: number; y?: number; width?: number; height?: number; depth?: number;
+  ticker?: string; variacion?: number | null; rolLabel?: string;
+  onElegir?: (ticker: string) => void;
+  logosCaidos?: Set<string>;
+  onLogoCaido?: (ticker: string) => void;
+}
+
+function Celda({ x = 0, y = 0, width = 0, height = 0, depth, ticker = '', variacion = null, rolLabel = '', onElegir, logosCaidos, onLogoCaido }: PropsCelda) {
+  if (depth !== 1 || width < 4 || height < 4) return <g />;
+
+  const { fill, opacidad } = colorDe(variacion);
+  const corto = Math.min(width, height);
+  const fsTicker = Math.max(10, Math.min(20, corto / 4.2, (width - 10) / (ticker.length * 0.72)));
+  const fsPct = Math.max(10, Math.min(15, fsTicker * 0.78));
+  const entraTicker = ticker.length * fsTicker * 0.72 <= width - 6 && height >= fsTicker + 8;
+  const entraPct = entraTicker && height >= fsTicker + fsPct + 14;
+  const logo = 26;
+  const entraLogo = entraPct && width >= 84 && height >= fsTicker + fsPct + logo + 30 && !logosCaidos?.has(ticker);
+
+  // Bloque centrado: logo (si entra), ticker y variación.
+  const altoBloque = (entraLogo ? logo + 8 : 0) + fsTicker + (entraPct ? fsPct + 4 : 0);
+  let cursor = y + height / 2 - altoBloque / 2;
+  const yLogo = cursor;
+  if (entraLogo) cursor += logo + 8;
+  const yTicker = cursor + fsTicker / 2;
+  cursor += fsTicker + 4;
+  const yPct = cursor + fsPct / 2;
+  const cx = x + width / 2;
+  const idClip = `mapa-logo-${ticker.replace(/[^A-Za-z0-9]/g, '')}`;
+
+  return (
+    <g
+      className="mapa-celda"
+      role="button"
+      tabIndex={0}
+      aria-label={`${ticker}, ${rolLabel}: ${variacion == null ? 'sin dato' : pct(variacion)} en la semana. Ver la ficha.`}
+      onClick={() => onElegir?.(ticker)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onElegir?.(ticker); }
+      }}
+    >
+      <rect x={x + 1} y={y + 1} width={width - 2} height={height - 2} rx={7} fill="var(--mapa-base)" />
+      <rect x={x + 1} y={y + 1} width={width - 2} height={height - 2} rx={7} style={{ fill }} fillOpacity={opacidad} />
+      <rect className="mapa-foco" x={x + 2} y={y + 2} width={width - 4} height={height - 4} rx={6} fill="none" />
+      {entraLogo && (
+        <>
+          <defs>
+            <clipPath id={idClip}><circle cx={cx} cy={yLogo + logo / 2} r={logo / 2} /></clipPath>
+          </defs>
+          <circle cx={cx} cy={yLogo + logo / 2} r={logo / 2} fill="#fff" />
+          <image
+            href={logoUrlDe(ticker)}
+            x={cx - logo / 2} y={yLogo} width={logo} height={logo}
+            clipPath={`url(#${idClip})`}
+            preserveAspectRatio="xMidYMid meet"
+            onError={() => onLogoCaido?.(ticker)}
+          />
+        </>
+      )}
+      {entraTicker && (
+        <text x={cx} y={yTicker} textAnchor="middle" dominantBaseline="central" fill="#fff" fontSize={fsTicker} fontWeight={700}>
+          {ticker}
+        </text>
+      )}
+      {entraPct && (
+        <text
+          x={cx} y={yPct} textAnchor="middle" dominantBaseline="central"
+          fill="#fff" fillOpacity={0.92} fontSize={fsPct} fontWeight={600}
+          style={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          {variacion == null ? 's/d' : pct(variacion)}
+        </text>
+      )}
+    </g>
+  );
+}
+
+type PropsTooltip = Partial<TooltipContentProps<number, string>>;
+
+function TooltipCelda({ active, payload }: PropsTooltip) {
+  if (!active || !payload?.length) return null;
+  const d = payload[0].payload as CeldaMapa;
+  return (
+    <div className="tooltip-panel">
+      <p style={{ fontWeight: 600, marginBottom: 2 }}>{d.ticker} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{d.rolLabel}</span></p>
+      <p className="tooltip-fila"><span>En la semana</span><strong style={{ color: d.variacion == null ? 'var(--muted)' : d.variacion >= 0 ? 'var(--up)' : 'var(--down)' }}>{pct(d.variacion)}</strong></p>
+      <p className="tooltip-fila"><span>Peso en la cartera</span><strong>{formatPercent(d.pesoCartera * 100, { sign: false, decimals: 1 })}</strong></p>
+      {d.variacion == null && d.nota && <p style={{ color: 'var(--muted)', marginTop: 4 }}>{d.nota}</p>}
+    </div>
+  );
+}
+
+export default function MapaSemana({ celdas, onElegir, alto }: {
+  celdas: CeldaMapa[];
+  onElegir: (ticker: string) => void;
+  alto: number;
+}) {
+  const [logosCaidos, setLogosCaidos] = useState<Set<string>>(() => new Set());
+  const onLogoCaido = (t: string) => setLogosCaidos((prev) => (prev.has(t) ? prev : new Set(prev).add(t)));
+
+  // recharts lee `name` y `value`: se agregan sobre la celda tal cual.
+  const datos = [...celdas]
+    .sort((a, b) => b.peso - a.peso)
+    .map((c) => ({ ...c, name: c.ticker, value: c.peso }));
+
+  return (
+    <div className="mapa-semana" style={{ height: alto }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <Treemap
+          data={datos}
+          dataKey="value"
+          aspectRatio={4 / 3}
+          isAnimationActive={false}
+          content={<Celda onElegir={onElegir} logosCaidos={logosCaidos} onLogoCaido={onLogoCaido} />}
+        >
+          <Tooltip content={<TooltipCelda />} />
+        </Treemap>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Barra de la escala de color, de −5% a +5%. */
+export function EscalaMapa({ conSinDato }: { conSinDato: boolean }) {
+  return (
+    <div className="mapa-escala" aria-hidden="true">
+      <span>{pct(-SATURA)}</span>
+      <span className="mapa-escala-barra" />
+      <span>{pct(SATURA)}</span>
+      {conSinDato && (
+        <span className="mapa-escala-sd"><span className="mapa-escala-muestra" />sin dato</span>
+      )}
+    </div>
+  );
+}

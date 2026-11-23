@@ -58,6 +58,7 @@ viejo pasa a "Reemplazadas". Ver [PLANTILLA.md](PLANTILLA.md) para el flujo comp
 | [0039](0039-revision-tecnica-semanal-en-el-mail.md) | Revisión técnica semanal en el mail, con niveles en el Sheet y tendencias recalculadas en el código | `lib/revisionTecnica.ts`, `lib/alertas.ts` |
 | [0040](0040-brief-de-noticias-y-fundamentales-escrito-por-una-sesion-programada.md) | El brief de noticias y fundamentales lo escribe una sesión programada en una rama privada y el workflow lo manda al job | `lib/briefSemanal.ts`, `lib/alertas.ts`, `lib/revisionTecnica.ts`, `app/api/alertas/semanal/route.ts`, `.github/workflows/alerta-semanal.yml`, `vercel.json` |
 | [0041](0041-historial-de-briefs-en-el-sheet.md) | El historial de briefs se guarda en el Sheet desde el job del domingo | `lib/briefsGuardados.ts`, `app/api/alertas/semanal/route.ts`, `app/api/briefs/route.ts`, `components/BriefTab.tsx` |
+| [0042](0042-variacion-de-la-semana-del-brief-calculada-en-vivo.md) | La variación de la semana de cada brief se calcula en vivo con fecha de corte | `lib/variacionSemanal.ts`, `app/api/variacion-semanal/route.ts`, `components/BriefTab.tsx`, `components/MapaSemana.tsx` |
 
 ## Fuentes externas
 

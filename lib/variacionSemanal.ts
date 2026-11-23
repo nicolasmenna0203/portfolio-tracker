@@ -9,6 +9,11 @@
 // en ARS cae en USD. Por eso cada pata se calcula sobre la serie en su moneda
 // nativa y la otra se deriva convirtiendo AMBOS extremos con el MEP de su
 // propia fecha, no con el MEP de hoy en los dos.
+//
+// Con `hasta` la semana termina en esa fecha en vez de hoy: la vista Brief
+// colorea el brief de cada sábado con la variación de SU semana, no la de la
+// semana actual. Sin `hasta` (el mail) el cálculo es el de siempre.
+// Decisión: docs/decisiones/0042-variacion-de-la-semana-del-brief-calculada-en-vivo.md
 
 import type { TenenciaActual } from '@/types';
 import { MAPEO_BONOS_ARG } from './bonosArg';
@@ -119,9 +124,16 @@ async function serieMep(): Promise<PuntoMep[]> {
 
 interface PuntoCierre { fecha: string; close: number }
 
-async function serieYahoo(ticker: string): Promise<PuntoCierre[]> {
+async function serieYahoo(ticker: string, hasta?: string): Promise<PuntoCierre[]> {
   // aliasYahoo: el ticker de cartera puede no ser el símbolo del proveedor (BFB → BF-B).
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(aliasYahoo(ticker))}?range=1mo&interval=1d`;
+  // Con fecha de corte, el mes que termina en ella (`range` siempre termina hoy).
+  const ventana = hasta
+    ? (() => {
+        const fin = Date.parse(hasta + 'T00:00:00Z') / 1000 + 86_400;
+        return `period1=${fin - 35 * 86_400}&period2=${fin}`;
+      })()
+    : 'range=1mo';
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(aliasYahoo(ticker))}?${ventana}&interval=1d`;
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`Yahoo ${ticker}: HTTP ${res.status}`);
   const json = await res.json();
@@ -170,17 +182,25 @@ function esAccionUsa(t: TenenciaActual): boolean {
  *
  * Cada fuente se resuelve en paralelo y falla de forma aislada: un ticker sin
  * dato queda con variación null y una nota, en vez de tumbar el mail entero.
+ *
+ * `fechaCorte` (YYYY-MM-DD) cierra la semana en esa fecha: el precio "actual"
+ * es el último cierre en o antes de ella. Sin ella, el último disponible.
  */
 export async function calcularVariacionSemanal(
   items: TenenciaActual[],
   dias = DIAS,
+  fechaCorte?: string,
 ): Promise<VariacionSemanal> {
   const errores: string[] = [];
-  const hoy = new Date();
+  const hoy = fechaCorte ? new Date(fechaCorte + 'T00:00:00Z') : new Date();
   const hasta = fmtFecha(hoy);
   const desdeDate = new Date(hoy);
   desdeDate.setUTCDate(desdeDate.getUTCDate() - dias);
   const desde = fmtFecha(desdeDate);
+
+  /** Punta final de una serie: la última, o la última hasta la fecha de corte. */
+  const final = <T extends { fecha: string }>(serie: T[]): T | null =>
+    fechaCorte ? cierreEnOAntes(serie, hasta) : (serie[serie.length - 1] ?? null);
 
   // MEP en las dos puntas: sirve para el dato propio y para cruzar monedas.
   let mepSerie: PuntoMep[] = [];
@@ -189,7 +209,7 @@ export async function calcularVariacionSemanal(
   } catch (e) {
     errores.push(e instanceof Error ? e.message : String(e));
   }
-  const mepActual = mepSerie.length > 0 ? mepSerie[mepSerie.length - 1].valor : null;
+  const mepActual = final(mepSerie)?.valor ?? null;
   const mepPrevio = cierreEnOAntes(mepSerie, desde)?.valor ?? null;
   const variacionMep = variacion(mepActual, mepPrevio);
 
@@ -221,9 +241,9 @@ export async function calcularVariacionSemanal(
         const serieUsd = usdRes.status === 'fulfilled' ? usdRes.value : [];
         const serieArs = arsRes.status === 'fulfilled' ? arsRes.value : [];
 
-        let precioUsd = serieUsd.length > 0 ? serieUsd[serieUsd.length - 1].close : null;
+        let precioUsd = final(serieUsd)?.close ?? null;
         let precioUsdPrevio = cierreEnOAntes(serieUsd, desde)?.close ?? null;
-        let precioArs = serieArs.length > 0 ? serieArs[serieArs.length - 1].close : null;
+        let precioArs = final(serieArs)?.close ?? null;
         let precioArsPrevio = cierreEnOAntes(serieArs, desde)?.close ?? null;
 
         const mepEnDesde = cierreEnOAntes(mepSerie, desde)?.valor ?? null;
@@ -283,8 +303,8 @@ export async function calcularVariacionSemanal(
       // ── Acciones/ETF/CEDEAR: serie en USD de Yahoo, ARS vía MEP por fecha ──
       if (esAccionUsa(t)) {
         try {
-          const serie = await serieYahoo(ticker);
-          const precioUsd = serie.length > 0 ? serie[serie.length - 1].close : null;
+          const serie = await serieYahoo(ticker, fechaCorte);
+          const precioUsd = final(serie)?.close ?? null;
           const previo = cierreEnOAntes(serie, desde);
           const precioUsdPrevio = previo?.close ?? null;
           // El MEP se toma en la fecha del close usado, no en `desde`, para que

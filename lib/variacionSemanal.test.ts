@@ -267,4 +267,30 @@ describe('calcularVariacionSemanal', () => {
     const r = await calcularVariacionSemanal([tenencia('AAPL', { tenencia_usd: 0 })]);
     expect(r.grupos).toHaveLength(0);
   });
+
+  it('con fecha de corte, mide la semana que termina en ella y no la actual', async () => {
+    // Semana del 18 al 25 de julio: AAPL 100 → 120 y el MEP 1000 → 1100.
+    // Lo de después (130 el 5 de agosto, MEP 1500) no tiene que entrar.
+    ruteo({
+      mep: respMep([['2026-07-17', 1000], ['2026-07-24', 1100], ['2026-08-05', 1500]]),
+      yahoo: respYahoo([['2026-07-17', 100], ['2026-07-24', 120], ['2026-08-05', 130]]),
+    });
+
+    const r = await calcularVariacionSemanal([tenencia('AAPL')], 7, '2026-07-25');
+    const aapl = r.grupos[0].activos[0];
+
+    expect(r.desde).toBe('2026-07-18');
+    expect(r.hasta).toBe('2026-07-25');
+    expect(aapl.variacionUsd).toBeCloseTo(0.20, 6);
+    expect(r.variacionMep).toBeCloseTo(0.10, 6);
+    // Ambas puntas con el MEP de su fecha: 120·1100 / (100·1000) − 1.
+    expect(aapl.variacionArs).toBeCloseTo(0.32, 6);
+
+    // La serie de Yahoo se pide con la ventana que termina en la fecha de corte.
+    const urlYahoo = (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .map(([u]) => String(u))
+      .find((u) => u.includes('yahoo'))!;
+    expect(urlYahoo).toContain(`period2=${Date.parse('2026-07-26T00:00:00Z') / 1000}`);
+    expect(urlYahoo).not.toContain('range=');
+  });
 });

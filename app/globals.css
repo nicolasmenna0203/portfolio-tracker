@@ -2239,10 +2239,12 @@ select.campo { padding-right: 6px; cursor: pointer; }
   .cal-dia { min-height: 52px; }
 }
 
-/* ── Pestaña Brief ────────────────────────────────────────────────
+/* ── Brief (vista de la pestaña Agenda) ───────────────────────────
    Texto para leer, no para escanear: renglones de ~70 caracteres, y el
-   resumen con "a vigilar" al lado en desktop. Las fichas por activo van de a
-   dos en pantallas anchas, alineadas arriba (cada una mide lo que su texto). */
+   resumen con "a vigilar" al lado en desktop. Lo único que se escanea es el
+   mapa de la semana (MapaSemana.tsx), que es la pieza fuerte de la vista: el
+   resto queda quieto. Las fichas por activo van de a dos en pantallas anchas,
+   alineadas arriba (cada una mide lo que su texto). */
 .brief { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .brief-cabecera {
   display: grid;
@@ -2288,8 +2290,78 @@ select.campo { padding-right: 6px; cursor: pointer; }
   gap: 12px;
   align-items: start;
 }
-.brief-activo { display: flex; flex-direction: column; gap: 10px; }
-.brief-activo-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+/* Mapa de la semana */
+.brief-mapa { display: flex; flex-direction: column; gap: 10px; }
+.brief-mapa .card-cabecera { justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
+.mapa-semana { width: 100%; min-width: 0; }
+.mapa-celda { cursor: pointer; outline: none; }
+.mapa-celda .mapa-foco { stroke: #fff; stroke-width: 2; opacity: 0; }
+.mapa-celda:focus-visible .mapa-foco { opacity: 1; }
+@media (hover: hover) {
+  .mapa-celda:hover .mapa-foco { opacity: 0.55; }
+}
+/* La escala imita lo que pinta la celda: color sobre la base oscura, más
+   tenue cerca de 0 y saturado en ±5%. */
+.mapa-escala {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mapa-escala-barra {
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--down) 90%, var(--mapa-base)),
+    color-mix(in srgb, var(--down) 20%, var(--mapa-base)) 50%,
+    color-mix(in srgb, var(--up) 20%, var(--mapa-base)) 50%,
+    color-mix(in srgb, var(--up) 90%, var(--mapa-base)));
+}
+.mapa-escala-sd { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; }
+.mapa-escala-muestra {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 22%, var(--mapa-base));
+}
+.brief-mapa-nota { margin: 0; }
+
+.brief-activo { display: flex; flex-direction: column; gap: 12px; scroll-margin: 16px; }
+.brief-activo:focus { outline: none; }
+/* Al llegar desde el mapa: un anillo que se apaga solo. */
+.brief-activo { transition: box-shadow 0.6s var(--ease-ios); }
+.brief-activo[data-resaltado] { box-shadow: 0 0 0 2px var(--primary); transition-duration: 0.15s; }
+@media (prefers-reduced-motion: reduce) {
+  .brief-activo { transition: none; }
+}
+.brief-activo-cab { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brief-activo-id {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.brief-activo-cifras {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+.brief-variacion {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.brief-peso { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .brief-ticker {
   font-family: var(--font-display);
   font-size: 17px;
@@ -2318,15 +2390,17 @@ select.campo { padding-right: 6px; cursor: pointer; }
   line-height: 1.55;
 }
 .brief-filas dt {
-  padding-top: 2px;
-  font-size: 11px;
+  padding-top: 1px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .brief-filas dd { margin: 0; color: var(--text-sec); min-width: 0; }
-.brief-filas dd.brief-lectura { color: var(--text); }
+.brief-filas dd.brief-lectura { color: var(--text); display: flex; flex-direction: column; gap: 4px; }
+.brief-lectura-parte { margin: 0; }
+/* "Dato" y "Lectura" como prefijo en seminegrita, en línea con el texto. */
+.brief-lectura-etiqueta { font-weight: 600; margin-right: 6px; }
+.brief-lectura-parte:first-child:not(:only-child) { color: var(--text-sec); }
 .brief-fuentes {
   display: flex;
   flex-wrap: wrap;

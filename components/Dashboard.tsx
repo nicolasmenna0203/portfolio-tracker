@@ -462,7 +462,7 @@ export default function Dashboard({ data, valoresSiempreOcultos = false }: Props
         <TabScroll tab={tab} posiciones={scrollPorTab} alScrollear={alScrollear}>
           <SubTabs tabs={VISTAS_AGENDA} activa={vistaAgenda} onChange={setVistaAgenda} />
           {vistaAgenda === 'calendario' && <CalendarioTab data={data} hideValues={hideValues} />}
-          {vistaAgenda === 'brief' && <BriefTab />}
+          {vistaAgenda === 'brief' && <BriefTab data={data} moneda={moneda} />}
         </TabScroll>
       )}
 
