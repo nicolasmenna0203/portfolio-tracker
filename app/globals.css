@@ -612,10 +612,13 @@ button, input, select, textarea { font-family: inherit; }
   .nav-tabs { scroll-behavior: auto; }
 }
 
-/* Con 7 secciones la fila mide ~720px: en laptops (1281–1480px) el hueco entre
-   marca y controles es de 650–710px y "Finanzas personales" quedaba bajo el
-   degradé del borde. Con 12px de padding por lado la fila baja a ~665px y entra. */
-@media (min-width: 1281px) and (max-width: 1480px) {
+/* Con 7 secciones la fila mide ~720px y el hueco entre marca y controles es de
+   ~650–700px: "Finanzas personales" quedaba bajo el degradé del borde. Con 12px
+   de padding por lado la fila baja a ~665px y entra. Vale para todo el ancho
+   de escritorio: arriba de ~1330px el `main` ya está en su máximo (1280px), así
+   que el hueco no crece con la ventana. Medido con el botón de "Ocultar
+   valores" (que el demo no tiene) y sin él. */
+@media (min-width: 1281px) {
   .nav-tab { padding: 0 12px; }
 }
 
