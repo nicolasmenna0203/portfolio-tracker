@@ -118,16 +118,6 @@ export function IconSeccionTenencias({ size = 24 }: { size?: number }) {
   );
 }
 
-export function IconSeccionBenchmarks({ size = 24 }: { size?: number }) {
-  return (
-    <Trazo size={size} grosor={1.7}>
-      <path d="M5 20V10" />
-      <path d="M12 20V4" />
-      <path d="M19 20v-7" />
-    </Trazo>
-  );
-}
-
 export function IconSeccionCalendario({ size = 24 }: { size?: number }) {
   return (
     <Trazo size={size} grosor={1.7}>
@@ -155,17 +145,6 @@ export function IconSeccionFinanzas({ size = 24 }: { size?: number }) {
       <path d="M3 10h18" />
       <path d="M16 15h2" />
       <path d="M6 6l9-3 1.5 3" />
-    </Trazo>
-  );
-}
-
-/** Diario plegado: el brief de noticias de la semana. */
-export function IconSeccionBrief({ size = 24 }: { size?: number }) {
-  return (
-    <Trazo size={size} grosor={1.7}>
-      <path d="M4 5.5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z" />
-      <path d="M17 9h3v9.5a2 2 0 0 1-4 0" />
-      <path d="M7.5 9h6M7.5 12.5h6M7.5 16h4" />
     </Trazo>
   );
 }

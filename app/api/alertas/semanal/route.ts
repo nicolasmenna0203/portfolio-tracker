@@ -28,7 +28,7 @@ export const runtime = 'nodejs';
  * Un cuerpo vacío o inválido no corta el envío: el mail sale sin esos bloques.
  *
  * El brief, además de ir en el mail, se guarda en la hoja Briefs (una fila por
- * semana) para la pestaña Brief del dashboard (lib/briefsGuardados.ts,
+ * semana) para la vista Brief del dashboard (lib/briefsGuardados.ts,
  * docs/decisiones/0041-historial-de-briefs-en-el-sheet.md). Si guardarlo falla,
  * la respuesta lo dice pero sigue siendo 200: un 500 haría que la corrida de
  * respaldo del domingo reenvíe el mail.

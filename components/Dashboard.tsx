@@ -14,13 +14,31 @@ import { useThumb } from '@/lib/useThumb';
 import FaceIdAjuste from './FaceIdAjuste';
 import { EstadoCargasIconos, EstadoCargasDetalle, describirEstadoCargas } from './EstadoCargasIconos';
 import ResumenTab from './ResumenTab';
+import SubTabs from './SubTabs';
 import { Cargando } from './Estados';
 import {
   IconOjo, IconOjoTachado, IconSol, IconLuna, IconCargar,
-  IconSeccionResumen, IconSeccionTenencias, IconSeccionBenchmarks,
-  IconSeccionCalendario, IconSeccionPerformance, IconSeccionFinanzas, IconSeccionBrief,
+  IconSeccionResumen, IconSeccionTenencias,
+  IconSeccionCalendario, IconSeccionPerformance, IconSeccionFinanzas,
 } from './HeaderIcons';
-type Tab = 'resumen' | 'brief' | 'tenencias' | 'benchmarks' | 'calendario' | 'performance' | 'finanzas-personales';
+type Tab = 'resumen' | 'tenencias' | 'agenda' | 'performance' | 'finanzas-personales';
+
+// ── Sub-vistas de Resumen y Agenda ────────────────────────────────────────────
+// Eran 7 secciones y no entraban: la barra de desktop cortaba la última y la tab
+// bar de mobile pasaba el máximo de 5 de iOS. Se agrupan por la pregunta que
+// responden: Resumen = "¿cómo me fue?" (la cartera sola y contra benchmarks),
+// Agenda = "¿qué pasa esta semana?" (cobros y balances, y las noticias).
+// La sub-vista elegida vive acá y no en la pestaña: sobrevive al ir y volver.
+type VistaResumen = 'cartera' | 'benchmarks';
+type VistaAgenda = 'calendario' | 'brief';
+const VISTAS_RESUMEN = [
+  { id: 'cartera',    label: 'Cartera'    },
+  { id: 'benchmarks', label: 'Benchmarks' },
+] as const satisfies readonly { id: VistaResumen; label: string }[];
+const VISTAS_AGENDA = [
+  { id: 'calendario', label: 'Calendario' },
+  { id: 'brief',      label: 'Brief'      },
+] as const satisfies readonly { id: VistaAgenda; label: string }[];
 
 // ── Carga diferida de las pestañas ────────────────────────────────────────────
 // Solo Resumen viaja con la página: es lo único que se ve al entrar. El resto
@@ -57,10 +75,8 @@ function precargarPestanas() {
 // "Finanzas personales" no entra. El ícono solo se ve en esa tab bar.
 const TABS: { id: Tab; label: string; corto: string; Icono: (p: { size?: number }) => React.ReactNode }[] = [
   { id: 'resumen',             label: 'Resumen',             corto: 'Resumen',     Icono: IconSeccionResumen     },
-  { id: 'brief',               label: 'Brief',               corto: 'Brief',       Icono: IconSeccionBrief       },
   { id: 'tenencias',           label: 'Tenencias',           corto: 'Tenencias',   Icono: IconSeccionTenencias   },
-  { id: 'benchmarks',          label: 'Benchmarks',          corto: 'Comparar',    Icono: IconSeccionBenchmarks  },
-  { id: 'calendario',          label: 'Calendario',          corto: 'Calendario',  Icono: IconSeccionCalendario  },
+  { id: 'agenda',              label: 'Agenda',              corto: 'Agenda',      Icono: IconSeccionCalendario  },
   { id: 'performance',         label: 'Performance',         corto: 'Análisis',    Icono: IconSeccionPerformance },
   { id: 'finanzas-personales', label: 'Finanzas personales', corto: 'Finanzas',    Icono: IconSeccionFinanzas    },
 ];
@@ -138,6 +154,8 @@ export default function Dashboard({ data, valoresSiempreOcultos = false }: Props
   const { kpis, resumenSeries } = data;
 
   const [tab, setTabElegida]        = useState<Tab>('resumen');
+  const [vistaResumen, setVistaResumen] = useState<VistaResumen>('cartera');
+  const [vistaAgenda, setVistaAgenda]   = useState<VistaAgenda>('calendario');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [theme, setTheme]           = useState<Tema>('dark');
   const [hideValuesElegido, setHideValuesElegido] = useState(false);
@@ -418,17 +436,14 @@ export default function Dashboard({ data, valoresSiempreOcultos = false }: Props
         </>
       )}
 
-      {/* ── Tab: Resumen ────────────────────────────────────────────────────── */}
+      {/* ── Tab: Resumen (la cartera sola · contra benchmarks) ──────────────────
+          Las vistas van como hijos directos del scroller, sin envoltorio: el
+          gráfico de Benchmarks llena el alto restante con `flex:1`. */}
       {tab === 'resumen' && (
         <TabScroll tab={tab} posiciones={scrollPorTab} alScrollear={alScrollear}>
-          <ResumenTab data={data} hideValues={hideValues} moneda={moneda} />
-        </TabScroll>
-      )}
-
-      {/* ── Tab: Brief (noticias y fundamentales de cada semana) ─────────────── */}
-      {tab === 'brief' && (
-        <TabScroll tab={tab} posiciones={scrollPorTab} alScrollear={alScrollear}>
-          <BriefTab />
+          <SubTabs tabs={VISTAS_RESUMEN} activa={vistaResumen} onChange={setVistaResumen} />
+          {vistaResumen === 'cartera' && <ResumenTab data={data} hideValues={hideValues} moneda={moneda} />}
+          {vistaResumen === 'benchmarks' && <BenchmarksTab data={data} />}
         </TabScroll>
       )}
 
@@ -442,17 +457,12 @@ export default function Dashboard({ data, valoresSiempreOcultos = false }: Props
           />
         </TabScroll>
       )}
-      {/* ── Tab: Benchmarks ───────────────────────────────────────────────────── */}
-      {tab === 'benchmarks' && (
+      {/* ── Tab: Agenda (cobros y balances · brief de noticias de la semana) ── */}
+      {tab === 'agenda' && (
         <TabScroll tab={tab} posiciones={scrollPorTab} alScrollear={alScrollear}>
-          <BenchmarksTab data={data} />
-        </TabScroll>
-      )}
-
-      {/* ── Tab: Calendario (Eventos) ─────────────────────────────────────────── */}
-      {tab === 'calendario' && (
-        <TabScroll tab={tab} posiciones={scrollPorTab} alScrollear={alScrollear}>
-          <CalendarioTab data={data} hideValues={hideValues} />
+          <SubTabs tabs={VISTAS_AGENDA} activa={vistaAgenda} onChange={setVistaAgenda} />
+          {vistaAgenda === 'calendario' && <CalendarioTab data={data} hideValues={hideValues} />}
+          {vistaAgenda === 'brief' && <BriefTab />}
         </TabScroll>
       )}
 

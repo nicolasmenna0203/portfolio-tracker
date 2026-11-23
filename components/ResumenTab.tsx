@@ -1,8 +1,9 @@
 'use client';
 
-// Pestaña Resumen: KPIs agregados de la cartera (total, ganancia, TWR, TIR)
-// con selector de período, más la evolución temporal. Extraído de Dashboard.tsx
-// para que cada pestaña sea su propio archivo, igual que el resto.
+// Vista "Cartera" de la pestaña Resumen (la otra es Benchmarks, ver
+// Dashboard.tsx): KPIs agregados de la cartera (total, ganancia, TWR, TIR) con
+// selector de período, más la evolución temporal. El selector va en la
+// variante chica: depende de la sub-vista elegida arriba (ver SubTabs.tsx).
 //
 // En ARS hay un toggle "Ajustar por inflación": deflacta los campos ARS de la
 // serie y de los movimientos con el IPC INDEC (lib/inflacion.ts) ANTES de
@@ -37,7 +38,7 @@ export default function ResumenTab({ data, hideValues, moneda }: Props) {
 
   // ── Ajuste por inflación (solo ARS) ─────────────────────────────────────
   // El IPC se pide recién al prender el toggle, a la misma ruta que usa la
-  // pestaña Benchmarks (en /demo, al espejo sintético).
+  // vista Benchmarks (en /demo, al espejo sintético).
   const pathname = usePathname();
   const apiBase = pathname?.startsWith('/demo') ? '/api/demo' : '/api';
   const [ajustar, setAjustar] = useState(false);
@@ -149,7 +150,7 @@ export default function ResumenTab({ data, hideValues, moneda }: Props) {
     <>
       {/* Selector de período para Ganancia / TWR / TIR (KPIs 2 a 4) y el gráfico */}
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px 16px', flexShrink: 0 }}>
-        <Segmented opciones={PERIODOS} activa={periodo} onChange={setPeriodo} etiqueta="Período" />
+        <Segmented opciones={PERIODOS} activa={periodo} onChange={setPeriodo} chico etiqueta="Período" />
         {moneda === 'ARS' && (
           <button
             type="button"

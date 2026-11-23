@@ -4,7 +4,7 @@
 //
 // El brief de noticias y fundamentales (lib/briefSemanal.ts) llega al job del
 // domingo en el cuerpo del POST y, además de ir en el mail, se guarda acá para
-// que la pestaña Brief del dashboard muestre la semana actual y las
+// que la vista Brief del dashboard (pestaña Agenda) muestre la semana actual y las
 // anteriores. El job ya escribe en el Sheet con la service account; leer el
 // historial desde la rama privada del repo obligaría a darle a Vercel un token
 // de GitHub.

@@ -67,7 +67,7 @@ function apiBaseDe(pathname: string | null): string {
 
 /**
  * Precarga el año en curso y el siguiente en segundo plano, para que la
- * pestaña Calendario abra con los datos ya listos. Mismos parámetros que el
+ * vista Calendario (pestaña Agenda) abra con los datos ya listos. Mismos parámetros que el
  * hook: si no coinciden, solo se pierde la precarga.
  */
 export function precargarCalendario(

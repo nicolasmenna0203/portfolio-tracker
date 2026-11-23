@@ -360,8 +360,9 @@ button, input, select, textarea { font-family: inherit; }
 /* ── Barra superior ─────────────────────────────────────────────
    Toolbar de macOS: marca, segmented control de secciones y acciones en una
    fila, sobre el fondo y sin tarjeta propia (el contenido es lo que tiene
-   relleno; la barra es cromo). Bajo 1280px las secciones no entran al lado de
-   los controles y pasan a su propia fila. En mobile las secciones se van a la
+   relleno; la barra es cromo). Bajo 1100px las secciones no entran al lado de
+   los controles y pasan a su propia fila (medido con las 5 secciones y el
+   botón de "Ocultar valores", que el demo no tiene). En mobile las secciones se van a la
    tab bar inferior (ver bloque mobile) y arriba queda el large title de iOS.
    Las columnas laterales iguales centran las secciones en la barra, no en el
    hueco entre marca y controles. */
@@ -612,17 +613,7 @@ button, input, select, textarea { font-family: inherit; }
   .nav-tabs { scroll-behavior: auto; }
 }
 
-/* Con 7 secciones la fila mide ~720px y el hueco entre marca y controles es de
-   ~650–700px: "Finanzas personales" quedaba bajo el degradé del borde. Con 12px
-   de padding por lado la fila baja a ~665px y entra. Vale para todo el ancho
-   de escritorio: arriba de ~1330px el `main` ya está en su máximo (1280px), así
-   que el hueco no crece con la ventana. Medido con el botón de "Ocultar
-   valores" (que el demo no tiene) y sin él. */
-@media (min-width: 1281px) {
-  .nav-tab { padding: 0 12px; }
-}
-
-@media (max-width: 1280px) {
+@media (max-width: 1100px) {
   .app-bar {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:

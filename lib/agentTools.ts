@@ -692,7 +692,7 @@ async function compararBenchmarks() {
   );
 
   // La serie de la cartera es el mismo índice TWR (Modified Dietz encadenado,
-  // ver lib/twr.ts) que muestra la pestaña Benchmarks de la UI y el KPI de
+  // ver lib/twr.ts) que muestra la vista Benchmarks de la UI y el KPI de
   // Resumen — no el total crudo rebasado a 100. Antes esta tool y la UI
   // mostraban dos números distintos bajo el mismo nombre "Mi Cartera"; ver
   // docs/decisiones/0022-twr-modified-dietz-encadenado.md
