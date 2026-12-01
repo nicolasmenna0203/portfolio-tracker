@@ -111,7 +111,7 @@ describe('evaluarActivo', () => {
     const serie = velas([...Array(20).fill(60), 58, 55], 1); // la última vela baja hasta 54
     const e = evaluarActivo('ZZZ', 'SATELITE', [nivel({ nivel: 'S1', precio: 54.5 })], serie)!;
     expect(e.eventos.map((x) => x.tipo)).toEqual(['toco_compra']);
-    expect(e.eventos[0].mensaje).toContain('corresponde comprar el tramo');
+    expect(e.eventos[0].mensaje).toContain('zona de compra si el bloque de satélites tiene lugar');
   });
 
   it('el mismo nivel tocado en una posición que se vende no sugiere comprar', () => {

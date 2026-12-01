@@ -35,6 +35,7 @@ const ROLES: Record<string, { label: string; color: string }> = {
   LEGADO:     { label: 'Satélite con salida', color: 'color-mix(in srgb, var(--warn) 55%, var(--down))' },
   CONSOLIDAR: { label: 'A consolidar',        color: 'var(--muted)' },
   RADAR:      { label: 'Radar',               color: 'color-mix(in srgb, var(--primary) 55%, var(--down))' },
+  OTROS:      { label: 'Otros',               color: 'var(--muted)' },
 };
 const ORDEN_ROLES = Object.keys(ROLES);
 

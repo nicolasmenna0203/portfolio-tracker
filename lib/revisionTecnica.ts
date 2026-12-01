@@ -37,8 +37,11 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36
 /**
  * Qué lugar ocupa el activo en el plan. Decide cómo se traduce un nivel tocado:
  * llegar a un nivel de compra significa "adelantar el aporte" en el núcleo,
- * "comprar el tramo" en un satélite y "nada" en una posición que se está
- * vendiendo.
+ * "zona de compra si el bloque tiene lugar" en un satélite, "zona para sumarlo
+ * como satélite" en un activo del radar y "nada" en una posición que se está
+ * vendiendo. Los satélites rotan: todos tienen salida, y un activo del radar
+ * puede entrar en cualquier momento, sin esperar a que salga otro.
+ * LEGADO y CONSOLIDAR quedan para leer archivos de niveles y briefs viejos.
  */
 export const ROLES = ['CORE', 'SATELITE', 'LEGADO', 'CONSOLIDAR', 'RADAR'] as const;
 export type Rol = (typeof ROLES)[number];
@@ -295,15 +298,15 @@ export interface EstadoActivo {
 
 const QUE_HACER_COMPRA: Record<Rol, string> = {
   CORE: 'según el plan, conviene adelantar el aporte del mes a este activo',
-  SATELITE: 'según el plan, corresponde comprar el tramo de ese nivel',
-  RADAR: 'es un activo en seguimiento, sin compra prevista en el plan',
+  SATELITE: 'según el plan, es zona de compra si el bloque de satélites tiene lugar',
+  RADAR: 'no está en la cartera: es zona de compra si se quiere sumar como satélite',
   LEGADO: 'el plan no compra más: es una referencia para no vender por debajo de este precio',
   CONSOLIDAR: 'el plan no compra más: es una referencia para no vender por debajo de este precio',
 };
 
 const QUE_HACER_VENTA: Record<Rol, string> = {
   CORE: 'solo se recorta si el activo pesa más de lo previsto en la cartera',
-  SATELITE: 'según el plan, se recorta hasta volver al peso objetivo',
+  SATELITE: 'según el plan, es zona de venta: lo que se libere puede ir a un activo del radar o al núcleo',
   RADAR: 'es un activo en seguimiento, sin venta prevista: no está en la cartera',
   LEGADO: 'según el plan, es zona de venta de esta posición',
   CONSOLIDAR: 'según el plan, es zona para pasar esta posición al núcleo',
