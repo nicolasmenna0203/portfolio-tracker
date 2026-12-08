@@ -224,6 +224,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         MONEDA: a?.MONEDA ?? '',
         ...(fondosCafci[t.ticker.toUpperCase()]?.rentaVariable ? { fciEnRentaVariable: true } : {}),
         ...(especiales.cotiza.has(t.ticker.toUpperCase()) ? { cotizaEnMercado: true } : {}),
+        ...(especiales.subyacente.has(t.ticker.toUpperCase()) ? { subyacente: especiales.subyacente.get(t.ticker.toUpperCase()) } : {}),
       };
     })
     .filter((t) => t.tenencia_usd > 0);

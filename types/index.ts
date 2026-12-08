@@ -66,6 +66,8 @@ export interface TenenciaActual extends TenenciaRow {
   fciEnRentaVariable?: boolean;
   /** Cotiza en Yahoo aunque su TIPO no pase el filtro (hoja TickersEspeciales, REGLA=COTIZA). */
   cotizaEnMercado?: boolean;
+  /** Activo que el brief nombra en lugar de este vehículo (hoja TickersEspeciales, REGLA=SUBYACENTE:X). */
+  subyacente?: string;
 }
 
 export interface KPIData {

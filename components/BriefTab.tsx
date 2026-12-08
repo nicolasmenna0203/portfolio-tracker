@@ -9,7 +9,10 @@
 // están en la cartera, del tamaño de su peso y del color de cuánto se movieron
 // en ESA semana (la del brief elegido, no la actual) y en la moneda del toggle.
 // La variación sale de /api/variacion-semanal, el mismo cálculo del mail
-// (ADR 0003); el peso, del mes de tenencias de la fecha del brief. Por qué en
+// (ADR 0003); el peso, del mes de tenencias de la fecha del brief. Un activo
+// que la cartera tiene a través de un vehículo (un ETF spot; hoja
+// TickersEspeciales, REGLA=SUBYACENTE:X) se mide con el peso y la variación de
+// ese vehículo y se aclara "vía …". Por qué en
 // vivo y no guardada con el brief: docs/decisiones/0042-variacion-de-la-semana-del-brief-calculada-en-vivo.md
 //
 // El texto lo escribió un modelo con datos de la web: React escapa todo y los
@@ -20,7 +23,7 @@ import { usePathname } from 'next/navigation';
 import type { DashboardData } from '@/types';
 import type { BriefSemanal } from '@/lib/briefSemanal';
 import { formatPercent, type Moneda } from '@/lib/format';
-import { mesDeTenencias, pesosPorTicker, type VariacionBrief } from '@/lib/variacionBrief';
+import { mesDeTenencias, posicionesDelBrief, variacionDePosicion, type VariacionBrief } from '@/lib/variacionBrief';
 import { useIsMobile } from '@/lib/useIsMobile';
 import { Cargando, AvisoError, Vacio } from './Estados';
 import LogoTicker from './LogoTicker';
@@ -102,14 +105,18 @@ export default function BriefTab({ data, moneda }: Props) {
     if (!brief) return null;
     const mes = mesDeTenencias(Object.keys(data.tenenciasPorMes), brief.fecha);
     const tenencias = mes ? data.tenenciasPorMes[mes] ?? [] : [];
-    const pesos = pesosPorTicker(tenencias);
-    const total = [...pesos.values()].reduce((s, v) => s + v, 0);
     const delBrief = new Set(brief.activos.map((a) => a.ticker));
+    const posiciones = posicionesDelBrief(tenencias, delBrief);
+    const total = [...posiciones.values()].reduce((s, p) => s + p.peso, 0);
+    // Lo que se manda a calcular: los tickers de la cartera detrás de algún
+    // activo del brief (el activo mismo o su vehículo).
+    const vehiculos = new Set(
+      [...posiciones].filter(([clave]) => delBrief.has(clave)).flatMap(([, p]) => p.vehiculos.map((v) => v.ticker)),
+    );
     return {
-      pesos,
+      posiciones,
       total,
-      // Lo que se manda a calcular: solo lo que está en el brief y en la cartera.
-      tenencias: tenencias.filter((t) => delBrief.has(t.ticker.toUpperCase())),
+      tenencias: tenencias.filter((t) => vehiculos.has(t.ticker.toUpperCase())),
     };
   }, [brief, data.tenenciasPorMes]);
 
@@ -148,38 +155,49 @@ export default function BriefTab({ data, moneda }: Props) {
 
   const variacionVigente = variacion?.fecha === fecha ? variacion.v : null;
 
-  /** Por ticker: variación en la moneda elegida y su nota. */
+  /** Por ticker del brief: peso, variación en la moneda elegida, nota y vehículo. */
   const porTicker = useMemo(() => {
-    const out = new Map<string, { variacion: number | null; nota?: string }>();
+    const porVehiculo = new Map<string, { variacion: number | null; nota?: string }>();
     for (const a of variacionVigente?.activos ?? []) {
-      if (out.has(a.ticker)) continue;
-      out.set(a.ticker, { variacion: moneda === 'ARS' ? a.variacionArs : a.variacionUsd, nota: a.nota });
+      if (porVehiculo.has(a.ticker)) continue;
+      porVehiculo.set(a.ticker, { variacion: moneda === 'ARS' ? a.variacionArs : a.variacionUsd, nota: a.nota });
+    }
+    const out = new Map<string, { peso: number; variacion: number | null; nota?: string; via?: string }>();
+    for (const [clave, p] of cartera?.posiciones ?? []) {
+      const ajenos = p.vehiculos.map((v) => v.ticker).filter((t) => t !== clave);
+      out.set(clave, {
+        peso: p.peso,
+        variacion: variacionDePosicion(p, (t) => porVehiculo.get(t)?.variacion),
+        nota: p.vehiculos.map((v) => porVehiculo.get(v.ticker)?.nota).find(Boolean),
+        via: ajenos.length > 0 ? ajenos.join(' y ') : undefined,
+      });
     }
     return out;
-  }, [variacionVigente, moneda]);
+  }, [variacionVigente, moneda, cartera]);
 
   const celdas: CeldaMapa[] = useMemo(() => {
     if (!brief || !cartera) return [];
     const vistos = new Set<string>();
     return brief.activos.flatMap((a) => {
-      const peso = cartera.pesos.get(a.ticker) ?? 0;
+      const v = porTicker.get(a.ticker);
+      const peso = v?.peso ?? 0;
       if (peso <= 0 || vistos.has(a.ticker)) return [];
       vistos.add(a.ticker);
-      const v = porTicker.get(a.ticker);
       return [{
         ticker: a.ticker,
         peso,
         pesoCartera: cartera.total > 0 ? peso / cartera.total : 0,
         variacion: v?.variacion ?? null,
         nota: v?.nota,
+        via: v?.via,
         rolLabel: rolDe(a.rol).label,
       }];
     });
   }, [brief, cartera, porTicker]);
 
   const fueraDeCartera = useMemo(
-    () => (brief && cartera ? [...new Set(brief.activos.map((a) => a.ticker))].filter((t) => !(cartera.pesos.get(t) ?? 0)) : []),
-    [brief, cartera],
+    () => (brief ? [...new Set(brief.activos.map((a) => a.ticker))].filter((t) => !(porTicker.get(t)?.peso ?? 0)) : []),
+    [brief, porTicker],
   );
 
   // ── Roles y filtro ───────────────────────────────────────────────────────
@@ -356,9 +374,9 @@ export default function BriefTab({ data, moneda }: Props) {
       <div className="brief-activos">
         {activos.map((a, i) => {
           const { label, color } = rolDe(a.rol);
-          const peso = cartera?.pesos.get(a.ticker) ?? 0;
-          const pesoCartera = cartera && cartera.total > 0 ? peso / cartera.total : 0;
           const v = porTicker.get(a.ticker);
+          const peso = v?.peso ?? 0;
+          const pesoCartera = cartera && cartera.total > 0 ? peso / cartera.total : 0;
           return (
             <article
               key={`${a.ticker}-${i}`}
@@ -389,7 +407,7 @@ export default function BriefTab({ data, moneda }: Props) {
                   )}
                   <span className="brief-peso">
                     {peso > 0
-                      ? `${formatPercent(pesoCartera * 100, { sign: false, decimals: 1 })} de la cartera`
+                      ? `${formatPercent(pesoCartera * 100, { sign: false, decimals: 1 })} de la cartera${v?.via ? ` vía ${v.via}` : ''}`
                       : 'No está en la cartera'}
                   </span>
                 </div>

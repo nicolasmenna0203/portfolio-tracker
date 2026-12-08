@@ -18,5 +18,15 @@ describe('parsearTickersEspeciales', () => {
     ]);
     expect(r.cotiza.size).toBe(0);
     expect(r.excluirBono.size).toBe(0);
+    expect(r.subyacente.size).toBe(0);
+  });
+
+  it('lee SUBYACENTE:X como vehículo → subyacente', () => {
+    const r = parsearTickersEspeciales([
+      { TICKER: 'vhcl', REGLA: 'subyacente: sbyc' },
+      { TICKER: 'MISMO', REGLA: 'SUBYACENTE:MISMO' },
+      { TICKER: 'VACIO', REGLA: 'SUBYACENTE:' },
+    ]);
+    expect([...r.subyacente]).toEqual([['VHCL', 'SBYC']]);
   });
 });

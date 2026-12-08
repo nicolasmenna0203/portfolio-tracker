@@ -24,6 +24,8 @@ export interface CeldaMapa {
   variacion: number | null;
   rolLabel: string;
   nota?: string;
+  /** Tickers de la cartera a través de los que se tiene, si no es el mismo (ver BriefTab). */
+  via?: string;
 }
 
 /** Variación a partir de la cual el color satura. ±5% en una semana ya es mucho. */
@@ -125,6 +127,7 @@ function TooltipCelda({ active, payload }: PropsTooltip) {
       <p style={{ fontWeight: 600, marginBottom: 2 }}>{d.ticker} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{d.rolLabel}</span></p>
       <p className="tooltip-fila"><span>En la semana</span><strong style={{ color: d.variacion == null ? 'var(--muted)' : d.variacion >= 0 ? 'var(--up)' : 'var(--down)' }}>{pct(d.variacion)}</strong></p>
       <p className="tooltip-fila"><span>Peso en la cartera</span><strong>{formatPercent(d.pesoCartera * 100, { sign: false, decimals: 1 })}</strong></p>
+      {d.via && <p style={{ color: 'var(--muted)', marginTop: 4 }}>Medido con {d.via}, el vehículo que tiene la cartera.</p>}
       {d.variacion == null && d.nota && <p style={{ color: 'var(--muted)', marginTop: 4 }}>{d.nota}</p>}
     </div>
   );
