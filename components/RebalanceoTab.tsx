@@ -10,6 +10,12 @@
 // la cartera, o de la renta variable en Sector Geográfico). Los sliders se
 // muestran solo en modo edición, para que la vista de lectura no sea un formulario.
 //
+// El segmento verde/rojo de cada barra es la plata que se movió contra el mes
+// anterior (diferencia de tenencia: incluye compras, ventas y aportes, no es
+// rendimiento), dibujado entre el monto anterior y el actual; la geometría y por
+// qué vive en `lib/barraVariacion.ts`. Las pp del header son otra cosa: cambio de
+// participación, que puede tener el signo contrario.
+//
 // La carga y el guardado de los objetivos viven en `lib/useObjetivos.ts`; cómo
 // se agrupa cada dimensión, en `lib/dimensiones.ts`, compartido con el hook y el
 // MCP para que cada fila cruce con su objetivo.
@@ -19,6 +25,7 @@ import type { TenenciaActual } from '@/types';
 import { formatMoney, formatPercent, type Moneda } from '@/lib/format';
 import { useObjetivos, type ObjetivoDim } from '@/lib/useObjetivos';
 import { sumarPorCategoria, type Dimension } from '@/lib/dimensiones';
+import { geometriaBarra } from '@/lib/barraVariacion';
 import {
   PALETA_TIPO, RIESGO_COLOR, MONEDA_COLOR, RENTA_COLOR, GEO_COLOR,
   colorPorCategoria,
@@ -84,23 +91,14 @@ function DimChips({ rows, moneda, hideValues, hayAnterior, objetivos, editando, 
         const delta    = r.actual - r.anterior;
         const deltaPct = r.anterior > 0 ? (delta / r.anterior) * 100 : 0;
         const varColor = delta >= 0 ? 'var(--up)' : 'var(--down)';
-        const deltaPositivo = delta >= 0;
         // Los pp tienen su propio signo: una categoría puede ganar plata y perder
         // participación. Se redondea igual que el texto, para que "+0,0" no salga rojo.
         const deltaPp = r.pctAct - r.pctAnt;
         const ppColor = Math.round(deltaPp * 10) >= 0 ? 'var(--up)' : 'var(--down)';
 
-        // barra base: participación actual sobre el total del grupo
-        const wAct = Math.min(r.pctAct, 100);
-        // variación en la misma escala: |delta| / totalGrupo * 100
-        const wDelta = hayAnterior ? Math.min((Math.abs(delta) / totalGrupo) * 100, 100 - wAct) : 0;
-
-        // centro del segmento semitransparente
-        const wSegStart = r.anterior > 0
-          ? (deltaPositivo ? wAct : Math.max(wAct - wDelta, 0))
-          : 0;
-        const wSegWidth = r.anterior > 0 ? wDelta : wAct;
-        const labelAt   = Math.min(Math.max(wSegStart + wSegWidth / 2, 1), 98);
+        // sólido y segmento de variación, en % del total actual del grupo
+        const g = geometriaBarra(r.actual, r.anterior, totalGrupo, hayAnterior);
+        const labelAt = Math.min(Math.max(g.centro, 1), 98);
 
         // objetivo: misma escala que la barra (% del grupo)
         const pctObj = objetivos?.[r.label] ?? 0;
@@ -143,28 +141,21 @@ function DimChips({ rows, moneda, hideValues, hayAnterior, objetivos, editando, 
 
             {/* barra única */}
             <div style={{ position: 'relative', height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--track)' }}>
-              {/* sólido: hasta wAct menos el delta (sin mes anterior, toda la barra) */}
-              {(r.anterior > 0 || !hayAnterior) && (
+              {/* sólido: lo que estaba y sigue estando (el menor de anterior y actual) */}
+              {g.solido > 0 && (
                 <div style={{
                   position: 'absolute', left: 0, top: 0, height: '100%',
-                  width: `${deltaPositivo ? wAct : Math.max(wAct - wDelta, 0)}%`,
+                  width: `${g.solido}%`,
                   background: r.color,
                 }} />
               )}
-              {/* semitransparente verde: crecimiento pegado al extremo de la barra */}
-              {hayAnterior && deltaPositivo && wSegWidth > 0 && (
+              {/* segmento de variación: verde termina en el % actual; rojo es el
+                  fantasma de lo que se fue, por fuera de lo que queda */}
+              {g.segAncho > 0 && (
                 <div style={{
-                  position: 'absolute', left: `${r.anterior > 0 ? wAct : 0}%`, top: 0, height: '100%',
-                  width: `${wSegWidth}%`,
-                  background: 'color-mix(in srgb, var(--up) 65%, transparent)',
-                }} />
-              )}
-              {/* semitransparente rojo: reducción al final de la barra */}
-              {hayAnterior && !deltaPositivo && wDelta > 0 && (
-                <div style={{
-                  position: 'absolute', left: `${Math.max(wAct - wDelta, 0)}%`, top: 0, height: '100%',
-                  width: `${wDelta}%`,
-                  background: 'color-mix(in srgb, var(--down) 65%, transparent)',
+                  position: 'absolute', left: `${g.segInicio}%`, top: 0, height: '100%',
+                  width: `${g.segAncho}%`,
+                  background: `color-mix(in srgb, ${g.suba ? 'var(--up)' : 'var(--down)'} 65%, transparent)`,
                 }} />
               )}
               {/* marca del objetivo: línea vertical sobre la barra */}
@@ -195,7 +186,7 @@ function DimChips({ rows, moneda, hideValues, hayAnterior, objetivos, editando, 
                 inset a 0 la caja dejaba de estar centrada en el segmento. */}
             {hayAnterior && (
               <div style={{ position: 'relative', height: 16, marginTop: 5, overflowX: 'clip', containerType: 'inline-size' }}>
-                <span style={{
+                <span title="Diferencia de tenencia contra el mes anterior: incluye compras, ventas y aportes" style={{
                   position: 'absolute',
                   top: 0,
                   left: 0,
