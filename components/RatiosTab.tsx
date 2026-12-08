@@ -26,9 +26,9 @@ import Segmented from './Segmented';
 import InfoTip from './InfoTip';
 import { AvisoError } from './Estados';
 
-// Referencias de mercado que no están en la cartera pero son el denominador
-// natural de casi cualquier análisis: medir una posición contra el mercado, el
-// oro o la tasa larga es lo que separa "subió" de "subió más que todo lo demás".
+// Referencias de mercado, estén o no en la cartera: son el denominador natural
+// de casi cualquier análisis. Medir una posición contra el mercado, el oro o la
+// tasa larga es lo que separa "subió" de "subió más que todo lo demás".
 //
 // Las dos cripto están en pares porque ETH/BTC es la lectura estándar del
 // sector: casi todo lo cripto se mueve con BTC (ETH/BTC da correlación ~0,9 y
