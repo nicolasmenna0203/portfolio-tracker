@@ -12,7 +12,10 @@
 // (ADR 0003); el peso, del mes de tenencias de la fecha del brief. Un activo
 // que la cartera tiene a través de un vehículo (un ETF spot; hoja
 // TickersEspeciales, REGLA=SUBYACENTE:X) se mide con el peso y la variación de
-// ese vehículo y se aclara "vía …". Por qué en
+// ese vehículo y se aclara "vía …". La cartera argentina entra por grupo (rol
+// ARGENTINA: CER, tasa en pesos, soberanos USD...): se piden todas sus
+// tenencias, el servidor le pone a cada una su grupo y el mapa la suma bajo
+// él, en un bloque aparte (ADR 0043). Por qué en
 // vivo y no guardada con el brief: docs/decisiones/0042-variacion-de-la-semana-del-brief-calculada-en-vivo.md
 //
 // El texto lo escribió un modelo con datos de la web: React escapa todo y los
@@ -23,11 +26,14 @@ import { usePathname } from 'next/navigation';
 import type { DashboardData } from '@/types';
 import type { BriefSemanal } from '@/lib/briefSemanal';
 import { formatPercent, type Moneda } from '@/lib/format';
-import { mesDeTenencias, posicionesDelBrief, variacionDePosicion, type VariacionBrief } from '@/lib/variacionBrief';
+import {
+  claseArgentina, esGrupoArgentina, mesDeTenencias, nombreEnBrief, posicionesDelBrief,
+  ROL_ARGENTINA, variacionDePosicion, type VariacionBrief,
+} from '@/lib/variacionBrief';
 import { useIsMobile } from '@/lib/useIsMobile';
 import { Cargando, AvisoError, Vacio } from './Estados';
 import LogoTicker from './LogoTicker';
-import MapaSemana, { EscalaMapa, type CeldaMapa } from './MapaSemana';
+import MapaSemana, { EscalaMapa, listaHumana, type CeldaMapa } from './MapaSemana';
 
 // Rol en el plan → etiqueta y color. El color va en el punto, nunca en el
 // texto (misma regla que .chip en globals.css). Un rol desconocido se muestra
@@ -38,6 +44,7 @@ const ROLES: Record<string, { label: string; color: string }> = {
   LEGADO:     { label: 'Satélite con salida', color: 'color-mix(in srgb, var(--warn) 55%, var(--down))' },
   CONSOLIDAR: { label: 'A consolidar',        color: 'var(--muted)' },
   RADAR:      { label: 'Radar',               color: 'color-mix(in srgb, var(--primary) 55%, var(--down))' },
+  ARGENTINA:  { label: 'Argentina',           color: 'var(--primary)' },
   OTROS:      { label: 'Otros',               color: 'var(--muted)' },
 };
 const ORDEN_ROLES = Object.keys(ROLES);
@@ -67,6 +74,16 @@ function partirLectura(texto: string): { etiqueta: string | null; texto: string 
 
 const pctSemana = (v: number | null) => formatPercent(v == null ? null : v * 100, { decimals: 1 });
 const colorVariacion = (v: number | null) => (v == null ? 'var(--muted)' : v >= 0 ? 'var(--up)' : 'var(--down)');
+
+interface InfoActivo {
+  peso: number;
+  variacion: number | null;
+  nota?: string;
+  /** Tickers de la cartera detrás del activo del brief, si no es el mismo. */
+  componentes: string[];
+  /** Componentes sin variación en la semana. */
+  sinDato: string[];
+}
 
 interface Props {
   data: DashboardData;
@@ -105,19 +122,17 @@ export default function BriefTab({ data, moneda }: Props) {
     if (!brief) return null;
     const mes = mesDeTenencias(Object.keys(data.tenenciasPorMes), brief.fecha);
     const tenencias = mes ? data.tenenciasPorMes[mes] ?? [] : [];
-    const delBrief = new Set(brief.activos.map((a) => a.ticker));
-    const posiciones = posicionesDelBrief(tenencias, delBrief);
-    const total = [...posiciones.values()].reduce((s, p) => s + p.peso, 0);
-    // Lo que se manda a calcular: los tickers de la cartera detrás de algún
-    // activo del brief (el activo mismo o su vehículo).
-    const vehiculos = new Set(
-      [...posiciones].filter(([clave]) => delBrief.has(clave)).flatMap(([, p]) => p.vehiculos.map((v) => v.ticker)),
-    );
-    return {
-      posiciones,
-      total,
-      tenencias: tenencias.filter((t) => vehiculos.has(t.ticker.toUpperCase())),
-    };
+    const delBrief = new Set(brief.activos.map((a) => a.ticker.toUpperCase()));
+    const conArgentina = brief.activos.some((a) => a.rol === ROL_ARGENTINA);
+    const total = tenencias.reduce((s, t) => s + Math.max(0, t.tenencia_usd), 0);
+    // Lo que se manda a calcular: el activo del brief, su vehículo y, si el
+    // brief trae la parte argentina, toda la cartera argentina que entra (el
+    // grupo de cada bono lo pone el servidor).
+    const aPedir = tenencias.filter((t) =>
+      delBrief.has(t.ticker.toUpperCase())
+      || (t.subyacente != null && delBrief.has(t.subyacente.toUpperCase()))
+      || (conArgentina && claseArgentina(t) != null));
+    return { tenencias, delBrief, conArgentina, total, aPedir };
   }, [brief, data.tenenciasPorMes]);
 
   // ── Variación de la semana del brief (una consulta por semana) ───────────
@@ -130,7 +145,7 @@ export default function BriefTab({ data, moneda }: Props) {
   useEffect(() => {
     if (!fecha || !cartera) return;
     setErrorVariacion(null);
-    if (cartera.tenencias.length === 0) { setVariacion({ fecha, v: { desde: '', hasta: fecha, variacionMep: null, activos: [] } }); return; }
+    if (cartera.aPedir.length === 0) { setVariacion({ fecha, v: { desde: '', hasta: fecha, variacionMep: null, activos: [] } }); return; }
     const guardada = variaciones.current.get(fecha);
     if (guardada) { setVariacion({ fecha, v: guardada }); return; }
 
@@ -138,7 +153,7 @@ export default function BriefTab({ data, moneda }: Props) {
     fetch(`${apiBase}/variacion-semanal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hasta: fecha, tenencias: cartera.tenencias }),
+      body: JSON.stringify({ hasta: fecha, tenencias: cartera.aPedir }),
     })
       .then(async (r) => {
         const j = await r.json();
@@ -155,48 +170,75 @@ export default function BriefTab({ data, moneda }: Props) {
 
   const variacionVigente = variacion?.fecha === fecha ? variacion.v : null;
 
-  /** Por ticker del brief: peso, variación en la moneda elegida, nota y vehículo. */
+  /**
+   * Por ticker del brief: peso, variación en la moneda elegida, nota y los
+   * tickers de la cartera que lo forman. La cartera argentina recién se agrupa
+   * cuando llega la variación, que trae el grupo de cada tenencia.
+   */
   const porTicker = useMemo(() => {
+    const out = new Map<string, InfoActivo>();
+    if (!cartera) return out;
     const porVehiculo = new Map<string, { variacion: number | null; nota?: string }>();
+    const grupoDe = new Map<string, string>();
     for (const a of variacionVigente?.activos ?? []) {
+      if (a.grupo) grupoDe.set(a.ticker, a.grupo);
       if (porVehiculo.has(a.ticker)) continue;
       porVehiculo.set(a.ticker, { variacion: moneda === 'ARS' ? a.variacionArs : a.variacionUsd, nota: a.nota });
     }
-    const out = new Map<string, { peso: number; variacion: number | null; nota?: string; via?: string }>();
-    for (const [clave, p] of cartera?.posiciones ?? []) {
-      const ajenos = p.vehiculos.map((v) => v.ticker).filter((t) => t !== clave);
+    const anotadas = cartera.tenencias.map((t) => {
+      const grupo = grupoDe.get(t.ticker.toUpperCase());
+      return grupo ? { ...t, subyacente: grupo } : t;
+    });
+    for (const [clave, p] of posicionesDelBrief(anotadas, cartera.delBrief)) {
+      const tickers = p.vehiculos.map((v) => v.ticker);
       out.set(clave, {
         peso: p.peso,
         variacion: variacionDePosicion(p, (t) => porVehiculo.get(t)?.variacion),
-        nota: p.vehiculos.map((v) => porVehiculo.get(v.ticker)?.nota).find(Boolean),
-        via: ajenos.length > 0 ? ajenos.join(' y ') : undefined,
+        nota: tickers.map((t) => porVehiculo.get(t)?.nota).find(Boolean),
+        componentes: tickers.filter((t) => t !== clave),
+        sinDato: variacionVigente ? tickers.filter((t) => porVehiculo.get(t)?.variacion == null) : [],
       });
     }
     return out;
   }, [variacionVigente, moneda, cartera]);
 
+  /** Una ficha argentina no tiene peso hasta que la variación trae los grupos. */
+  const pesoPendiente = (rol: string) => rol === ROL_ARGENTINA && !variacionVigente;
+
   const celdas: CeldaMapa[] = useMemo(() => {
     if (!brief || !cartera) return [];
     const vistos = new Set<string>();
     return brief.activos.flatMap((a) => {
-      const v = porTicker.get(a.ticker);
+      const v = porTicker.get(a.ticker.toUpperCase());
       const peso = v?.peso ?? 0;
       if (peso <= 0 || vistos.has(a.ticker)) return [];
       vistos.add(a.ticker);
+      const esGrupo = esGrupoArgentina(a.ticker);
       return [{
         ticker: a.ticker,
+        etiqueta: esGrupo ? nombreEnBrief(a.ticker, false) : undefined,
+        bloque: a.rol === ROL_ARGENTINA ? 'ARGENTINA' as const : 'INTERNACIONAL' as const,
+        sinLogo: esGrupo,
         peso,
         pesoCartera: cartera.total > 0 ? peso / cartera.total : 0,
         variacion: v?.variacion ?? null,
         nota: v?.nota,
-        via: v?.via,
+        componentes: v?.componentes,
+        esGrupo,
+        sinDato: v?.sinDato,
         rolLabel: rolDe(a.rol).label,
       }];
     });
   }, [brief, cartera, porTicker]);
 
   const fueraDeCartera = useMemo(
-    () => (brief ? [...new Set(brief.activos.map((a) => a.ticker))].filter((t) => !(porTicker.get(t)?.peso ?? 0)) : []),
+    () => (brief
+      ? [...new Set(brief.activos.filter((a) => !pesoPendiente(a.rol)).map((a) => a.ticker))]
+          .filter((t) => !(porTicker.get(t.toUpperCase())?.peso ?? 0))
+          .map((t) => nombreEnBrief(t))
+      : []),
+    // pesoPendiente solo depende de variacionVigente, que ya cambia porTicker.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [brief, porTicker],
   );
 
@@ -254,7 +296,10 @@ export default function BriefTab({ data, moneda }: Props) {
   }
 
   const enDolares = moneda !== 'ARS';
-  const hayMapa = celdas.length > 0;
+  // Con la parte argentina todavía sin agrupar, el mapa espera en vez de
+  // decir que no hay nada que mostrar.
+  const esperandoArgentina = !!cartera?.conArgentina && !variacionVigente && !errorVariacion && cartera.aPedir.length > 0;
+  const hayMapa = celdas.length > 0 || esperandoArgentina;
 
   return (
     <div className="brief">
@@ -337,6 +382,7 @@ export default function BriefTab({ data, moneda }: Props) {
 
           <p className="nota brief-mapa-nota">
             El tamaño es el peso de cada activo en la cartera; el color, cuánto se movió su precio en la semana.
+            {cartera?.conArgentina && <> La parte argentina va por grupo, con los bonos de cada uno; los fondos de liquidez no entran.</>}
             {!enDolares && variacionVigente?.variacionMep != null && (
               <> En pesos incluye el dólar MEP, que se movió {pctSemana(variacionVigente.variacionMep)}.</>
             )}
@@ -374,9 +420,11 @@ export default function BriefTab({ data, moneda }: Props) {
       <div className="brief-activos">
         {activos.map((a, i) => {
           const { label, color } = rolDe(a.rol);
-          const v = porTicker.get(a.ticker);
+          const v = porTicker.get(a.ticker.toUpperCase());
           const peso = v?.peso ?? 0;
           const pesoCartera = cartera && cartera.total > 0 ? peso / cartera.total : 0;
+          const esGrupo = esGrupoArgentina(a.ticker);
+          const componentes = v?.componentes ?? [];
           return (
             <article
               key={`${a.ticker}-${i}`}
@@ -387,9 +435,9 @@ export default function BriefTab({ data, moneda }: Props) {
               aria-labelledby={`brief-ticker-${a.ticker}-${i}`}
             >
               <header className="brief-activo-cab">
-                <LogoTicker ticker={a.ticker} size={36} alt="" />
+                <LogoTicker ticker={esGrupo ? nombreEnBrief(a.ticker) : a.ticker} conLogo={!esGrupo} size={36} alt="" />
                 <div className="brief-activo-id">
-                  <span id={`brief-ticker-${a.ticker}-${i}`} className="brief-ticker">{a.ticker}</span>
+                  <span id={`brief-ticker-${a.ticker}-${i}`} className="brief-ticker">{nombreEnBrief(a.ticker)}</span>
                   <span className="brief-rol" style={{ '--chip-color': color } as React.CSSProperties}>
                     <span className="chip-punto" aria-hidden="true" />
                     {label}
@@ -407,9 +455,12 @@ export default function BriefTab({ data, moneda }: Props) {
                   )}
                   <span className="brief-peso">
                     {peso > 0
-                      ? `${formatPercent(pesoCartera * 100, { sign: false, decimals: 1 })} de la cartera${v?.via ? ` vía ${v.via}` : ''}`
-                      : 'No está en la cartera'}
+                      ? `${formatPercent(pesoCartera * 100, { sign: false, decimals: 1 })} de la cartera${!esGrupo && componentes.length > 0 ? ` vía ${listaHumana(componentes)}` : ''}`
+                      : pesoPendiente(a.rol) ? '' : 'No está en la cartera'}
                   </span>
+                  {esGrupo && componentes.length > 0 && (
+                    <span className="brief-peso">{listaHumana(componentes)}</span>
+                  )}
                 </div>
               </header>
               <dl className="brief-filas">

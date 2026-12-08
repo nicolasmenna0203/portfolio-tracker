@@ -294,3 +294,99 @@ describe('calcularVariacionSemanal', () => {
     expect(urlYahoo).not.toContain('range=');
   });
 });
+
+/** Serie diaria como la devuelve el chart de datos abiertos de BYMA (medianoche de Buenos Aires). */
+function respByma(puntos: [string, number][]) {
+  return {
+    ok: true,
+    json: async () => ({
+      s: 'ok',
+      t: puntos.map(([f]) => Date.parse(f + 'T03:00:00Z') / 1000),
+      c: puntos.map(([, c]) => c),
+    }),
+  };
+}
+
+/** Como ruteo(), más BYMA por símbolo (sin el sufijo de plazo). */
+function ruteoConByma(handlers: { mep?: unknown; data912?: Record<string, unknown>; byma?: Record<string, unknown> }) {
+  (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+    if (url.includes('argentinadatos')) return Promise.resolve(handlers.mep ?? { ok: false, status: 503 });
+    if (url.includes('data912')) {
+      const simbolo = url.split('/').pop() as string;
+      // data912 responde 200 con un objeto de error cuando no tiene el símbolo.
+      return Promise.resolve(handlers.data912?.[simbolo] ?? { ok: true, json: async () => ({ Error: 'no tengo ese ticker' }) });
+    }
+    if (url.includes('bymadata')) {
+      const simbolo = decodeURIComponent(new URL(url).searchParams.get('symbol') ?? '').replace(/ 24HS$/, '');
+      return Promise.resolve(handlers.byma?.[simbolo] ?? { ok: true, json: async () => ({ s: 'no_data' }) });
+    }
+    return Promise.resolve({ ok: false, status: 404 });
+  });
+}
+
+describe('calcularVariacionSemanal — bonos en pesos y respaldo de BYMA', () => {
+  const bonoArg = (ticker: string, moneda = 'CER') =>
+    tenencia(ticker, { TIPO: 'BONOS', SECTOR_GEO: 'ARG', RENTA: 'FIJA', MONEDA: moneda });
+
+  it('un bono mapeado a su propio símbolo cotiza en pesos: la USD sale del MEP', async () => {
+    // Plano en pesos con el MEP +10%: en dólares cae ~9%, no queda plano.
+    ruteoConByma({
+      mep: respMep([['2026-07-30', 1000], ['2026-08-05', 1100]]),
+      data912: { TX31: respData912([['2026-07-30', 1850], ['2026-08-05', 1850]]) },
+    });
+
+    const r = await calcularVariacionSemanal([bonoArg('TX31')]);
+    const b = r.grupos[0].activos[0];
+
+    expect(b.variacionArs).toBeCloseTo(0, 6);
+    expect(b.variacionUsd).toBeCloseTo(1000 / 1100 - 1, 6);
+    expect(b.precioArs).toBe(1850);
+  });
+
+  it('si data912 no tiene la serie, la toma de BYMA', async () => {
+    ruteoConByma({
+      mep: respMep([['2026-07-30', 1000], ['2026-08-05', 1000]]),
+      byma: { TX31: respByma([['2026-07-30', 100], ['2026-08-05', 103]]) },
+    });
+
+    const r = await calcularVariacionSemanal([bonoArg('TX31')]);
+    const b = r.grupos[0].activos[0];
+
+    expect(b.variacionArs).toBeCloseTo(0.03, 6);
+    expect(b.variacionUsd).toBeCloseTo(0.03, 6);
+  });
+
+  it('un bono local sin mapeo usa BYMA en pesos en vez de quedar sin fuente', async () => {
+    ruteoConByma({
+      mep: respMep([['2026-07-30', 1000], ['2026-08-05', 1050]]),
+      byma: { ONXXO: respByma([['2026-07-30', 100000], ['2026-08-05', 105000]]) },
+    });
+
+    const r = await calcularVariacionSemanal([bonoArg('ONXXO', 'USD')]);
+    const b = r.grupos[0].activos[0];
+
+    expect(b.nota).toBeUndefined();
+    expect(b.variacionArs).toBeCloseTo(0.05, 6);
+    expect(b.variacionUsd).toBeCloseTo(0, 6);
+  });
+
+  it('sin data912 ni BYMA queda sin cotización', async () => {
+    ruteoConByma({ mep: respMep([['2026-07-30', 1000], ['2026-08-05', 1000]]) });
+
+    const r = await calcularVariacionSemanal([bonoArg('ONXXO', 'USD')]);
+    const b = r.grupos[0].activos[0];
+
+    expect(b.variacionUsd).toBeNull();
+    expect(b.nota).toBe('sin cotización');
+  });
+
+  it('la fecha de corte termina la serie de BYMA en ese día', async () => {
+    ruteoConByma({
+      mep: respMep([['2026-07-20', 1000], ['2026-07-27', 1000], ['2026-08-05', 1000]]),
+      byma: { TX31: respByma([['2026-07-20', 100], ['2026-07-27', 110], ['2026-08-05', 200]]) },
+    });
+
+    const r = await calcularVariacionSemanal([bonoArg('TX31')], undefined, '2026-07-27');
+    expect(r.grupos[0].activos[0].variacionArs).toBeCloseTo(0.10, 6);
+  });
+});

@@ -1,5 +1,5 @@
 import type { BondPerformance, GrupoBono, GrupoPonderado, PerformanceResponse, SensibilidadTir } from '@/types';
-import { fetchBondMetrics } from './bondMetrics';
+import { fetchBondMetrics, type BondMetric } from './bondMetrics';
 import {
   calcularMetricasProvinciales,
   parsearBonosCalculoPropio,
@@ -38,6 +38,31 @@ async function leerBonosCalculoPropio(): Promise<CondicionesBono[]> {
   const id = process.env.SPREADSHEET_ID;
   if (!id) return [];
   return parsearBonosCalculoPropio(await readSheet(id, RANGO_BONOS_CALCULO_PROPIO));
+}
+
+/**
+ * Grupo de tasa de cada ticker de `tickers` que sea un bono: el de bonistas o,
+ * para los de cálculo propio, el de la hoja BonosCalculoPropio. Los que no
+ * figuran en ninguna quedan afuera. Si una fuente falla se sigue con la otra.
+ */
+export async function gruposDeBonos(tickers: string[]): Promise<Map<string, GrupoBono>> {
+  const [metrics, propios] = await Promise.all([
+    fetchBondMetrics().catch((e) => {
+      console.warn('Grupos de bonos (bonistas):', e instanceof Error ? e.message : e);
+      return new Map<string, BondMetric>();
+    }),
+    leerBonosCalculoPropio().catch((e) => {
+      console.warn('Grupos de bonos (BonosCalculoPropio):', e instanceof Error ? e.message : e);
+      return [] as CondicionesBono[];
+    }),
+  ]);
+  const out = new Map<string, GrupoBono>();
+  for (const t of tickers) {
+    const k = t.toUpperCase();
+    const grupo = metrics.get(k)?.grupo ?? propios.find((c) => c.ticker.toUpperCase() === k)?.grupo;
+    if (grupo) out.set(k, grupo);
+  }
+  return out;
 }
 
 /**

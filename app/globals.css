@@ -2294,6 +2294,22 @@ select.campo { padding-right: 6px; cursor: pointer; }
 .brief-mapa { display: flex; flex-direction: column; gap: 10px; }
 .brief-mapa .card-cabecera { justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
 .mapa-semana { width: 100%; min-width: 0; }
+/* Dos bloques (Internacional / Argentina), cada uno del ancho de su peso. */
+.mapa-bloques { display: flex; gap: 10px; width: 100%; }
+.mapa-bloque { display: flex; flex-direction: column; gap: 6px; flex-basis: 0; min-width: 0; }
+.mapa-bloque .mapa-semana { height: var(--alto-fila); }
+.mapa-bloque-cab {
+  display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap;
+  font-size: 13px; padding: 0 2px; min-width: 0;
+}
+.mapa-bloque-nombre { font-weight: 600; color: var(--text); }
+.mapa-bloque-peso { color: var(--muted); }
+.mapa-bloque-var { margin-left: auto; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) {
+  .mapa-bloques { flex-direction: column; }
+  .mapa-bloque { flex: 0 0 auto !important; }
+  .mapa-bloque .mapa-semana { height: var(--alto-columna); }
+}
 .mapa-celda { cursor: pointer; outline: none; }
 .mapa-celda .mapa-foco { stroke: #fff; stroke-width: 2; opacity: 0; }
 .mapa-celda:focus-visible .mapa-foco { opacity: 1; }

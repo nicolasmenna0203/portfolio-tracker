@@ -3,7 +3,8 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import type { TenenciaActual } from '@/types';
 import { calcularVariacionSemanal } from '@/lib/variacionSemanal';
-import type { VariacionBrief } from '@/lib/variacionBrief';
+import { gruposDeBonos } from '@/lib/performance';
+import { claseArgentina, grupoArgentina, type VariacionBrief } from '@/lib/variacionBrief';
 
 /**
  * Variación de precio de la semana que termina en `hasta`, para los activos
@@ -14,6 +15,10 @@ import type { VariacionBrief } from '@/lib/variacionBrief';
  * Recibe las tenencias del cliente (como /api/performance-variable) porque la
  * fuente de precio depende del tipo y la geografía de cada una. Devuelve solo
  * variaciones: los montos no vuelven.
+ *
+ * A cada tenencia argentina le agrega el grupo con el que la nombra el brief
+ * (su grupo de tasa, o acciones argentinas): el cliente no tiene el grupo de
+ * cada bono, que sale de bonistas y de la hoja BonosCalculoPropio (ADR 0043).
  */
 const MAX_ACTIVOS = 40;
 
@@ -28,17 +33,27 @@ export async function POST(req: NextRequest) {
         !!t && typeof t === 'object' && typeof (t as TenenciaActual).ticker === 'string')
       .slice(0, MAX_ACTIVOS);
 
-    const v = await calcularVariacionSemanal(tenencias, undefined, hasta);
+    const bonos = tenencias.filter((t) => claseArgentina(t) === 'BONOS').map((t) => t.ticker);
+    const [v, grupos] = await Promise.all([
+      calcularVariacionSemanal(tenencias, undefined, hasta),
+      bonos.length > 0 ? gruposDeBonos(bonos) : Promise.resolve(new Map<string, string>()),
+    ]);
+    const porTicker = new Map(tenencias.map((t) => [t.ticker.toUpperCase(), t]));
     const respuesta: VariacionBrief = {
       desde: v.desde,
       hasta: v.hasta,
       variacionMep: v.variacionMep,
-      activos: v.grupos.flatMap((g) => g.activos).map((a) => ({
-        ticker: a.ticker,
-        variacionUsd: a.variacionUsd,
-        variacionArs: a.variacionArs,
-        ...(a.nota ? { nota: a.nota } : {}),
-      })),
+      activos: v.grupos.flatMap((g) => g.activos).map((a) => {
+        const t = porTicker.get(a.ticker);
+        const grupo = t ? grupoArgentina(t, grupos) : null;
+        return {
+          ticker: a.ticker,
+          variacionUsd: a.variacionUsd,
+          variacionArs: a.variacionArs,
+          ...(a.nota ? { nota: a.nota } : {}),
+          ...(grupo ? { grupo } : {}),
+        };
+      }),
     };
     return NextResponse.json(respuesta);
   } catch (err) {

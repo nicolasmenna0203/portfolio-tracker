@@ -10,6 +10,12 @@
 // nativa y la otra se deriva convirtiendo AMBOS extremos con el MEP de su
 // propia fecha, no con el MEP de hoy en los dos.
 //
+// Bonos ARG: data912 primero; si no tiene la serie de un símbolo (las letras
+// y bonos nuevos, los provinciales y las ONs no están en su histórico), los
+// datos abiertos de BYMA, que sí la tienen en pesos. Un bono mapeado a su
+// propio símbolo (sin especie "D") cotiza en pesos: esa serie es la pata ARS
+// y la USD sale del MEP de cada fecha.
+//
 // Con `hasta` la semana termina en esa fecha en vez de hoy: la vista Brief
 // colorea el brief de cada sábado con la variación de SU semana, no la de la
 // semana actual. Sin `hasta` (el mail) el cálculo es el de siempre.
@@ -158,11 +164,72 @@ async function serieBono(simbolo: string): Promise<PuntoCierre[]> {
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`data912 ${simbolo}: HTTP ${res.status}`);
-  const rows: { date: string; c: number }[] = await res.json();
-  return rows
+  const rows: unknown = await res.json();
+  // Un símbolo que no tiene responde 200 con un objeto de error, no un array.
+  if (!Array.isArray(rows)) throw new Error(`data912 ${simbolo}: sin serie`);
+  return (rows as { date: string; c: number }[])
     .filter((r) => typeof r.c === 'number' && r.c > 0)
     .map((r) => ({ fecha: r.date, close: r.c }))
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+// Datos abiertos de BYMA: el chart de su web (formato UDF de TradingView),
+// cierre diario del plazo 24hs en pesos. Cubre todo lo que lista BYMA, incluidos
+// los bonos que data912 no tiene en su histórico. `t` es la medianoche de
+// Buenos Aires en segundos UTC.
+//
+// Con una decena de pedidos a la vez responde 503 a una parte: se le pide de a
+// BYMA_EN_PARALELO y un 503/429 se reintenta una vez después de una pausa.
+const BYMA_EN_PARALELO = 2;
+let bymaActivos = 0;
+const bymaEnEspera: (() => void)[] = [];
+
+async function conTurnoByma<T>(fn: () => Promise<T>): Promise<T> {
+  if (bymaActivos >= BYMA_EN_PARALELO) await new Promise<void>((r) => bymaEnEspera.push(r));
+  bymaActivos++;
+  try {
+    return await fn();
+  } finally {
+    bymaActivos--;
+    bymaEnEspera.shift()?.();
+  }
+}
+
+async function serieByma(simbolo: string, hasta?: string): Promise<PuntoCierre[]> {
+  const fin = Math.floor((hasta ? Date.parse(hasta + 'T00:00:00Z') : Date.now()) / 1000) + 86_400;
+  const url = 'https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free/chart/historical-series/history'
+    + `?symbol=${encodeURIComponent(`${simbolo} 24HS`)}&resolution=D&from=${fin - 40 * 86_400}&to=${fin}`;
+  const pedir = () => fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10_000) });
+  const res = await conTurnoByma(async () => {
+    const r = await pedir();
+    if (r.status !== 503 && r.status !== 429) return r;
+    await new Promise((ok) => setTimeout(ok, 700));
+    return pedir();
+  });
+  if (!res.ok) throw new Error(`BYMA ${simbolo}: HTTP ${res.status}`);
+  const json: { s?: string; t?: number[]; c?: number[] } = await res.json();
+  if (json.s !== 'ok' || !Array.isArray(json.t) || !Array.isArray(json.c)) throw new Error(`BYMA ${simbolo}: sin serie`);
+  const closes = json.c;
+  return json.t
+    .map((t, i) => ({ fecha: new Date((t - 3 * 3600) * 1000).toISOString().slice(0, 10), close: closes[i] }))
+    .filter((p) => typeof p.close === 'number' && p.close > 0)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/** data912 y, si no tiene el símbolo o falla, BYMA. */
+async function serieBonoConRespaldo(simbolo: string, hasta?: string): Promise<PuntoCierre[]> {
+  try {
+    const serie = await serieBono(simbolo);
+    if (serie.length > 0) return serie;
+  } catch {
+    // sigue con BYMA
+  }
+  return serieByma(simbolo, hasta);
+}
+
+/** Bono u ON argentina sin especie mapeada: renta fija local que no es un FCI. */
+function esBonoLocal(t: TenenciaActual): boolean {
+  return t.SECTOR_GEO === 'ARG' && (t.RENTA ?? '').trim().toUpperCase() === 'FIJA' && tipoDe(t) !== 'FCI';
 }
 
 /** Clasifica una tenencia en el tipo que se usa para agrupar en el mail. */
@@ -216,7 +283,7 @@ export async function calcularVariacionSemanal(
   const posiciones = items.filter((t) => t.tenencia_usd > 0);
 
   let fciMetrics = new Map<string, FciMetric>();
-  if (posiciones.some((t) => tipoDe(t) === 'FCI')) {
+  if (posiciones.some((t) => tipoDe(t) === 'FCI' || t.fciEnRentaVariable)) {
     try {
       fciMetrics = await fetchFciMetrics();
     } catch (e) {
@@ -231,12 +298,13 @@ export async function calcularVariacionSemanal(
 
       // ── Bonos/ONs ARG: dos series nativas (ARS base + USD especie "D") ────
       const simboloD = MAPEO_BONOS_ARG[ticker];
-      if (simboloD) {
+      if (simboloD || esBonoLocal(t)) {
+        // Mapeado a su propio símbolo (bono en pesos sin especie "D") o sin
+        // mapeo: solo hay serie en pesos, y la USD se deriva del MEP.
+        const simboloUsd = simboloD && simboloD !== ticker ? simboloD : null;
         const [usdRes, arsRes] = await Promise.allSettled([
-          serieBono(simboloD),
-          // Si el mapeo ya apunta al símbolo base (bonos en pesos sin especie
-          // "D"), no tiene sentido pedir la misma serie dos veces.
-          simboloD === ticker ? Promise.resolve([]) : serieBono(ticker),
+          simboloUsd ? serieBonoConRespaldo(simboloUsd, fechaCorte) : Promise.resolve([]),
+          serieBonoConRespaldo(ticker, fechaCorte),
         ]);
         const serieUsd = usdRes.status === 'fulfilled' ? usdRes.value : [];
         const serieArs = arsRes.status === 'fulfilled' ? arsRes.value : [];
@@ -277,7 +345,8 @@ export async function calcularVariacionSemanal(
       }
 
       // ── FCI del broker: la planilla CAFCI no publica rendimiento a 7 días ──────
-      if (base.tipo === 'FCI') {
+      // (también los fondos que el Sheet clasifica como renta variable)
+      if (base.tipo === 'FCI' || t.fciEnRentaVariable) {
         const m = fciMetrics.get(ticker);
         if (!m) return { ...base, precioUsd: null, precioUsdPrevio: null, precioArs: null, precioArsPrevio: null, variacionUsd: null, variacionArs: null, nota: 'sin dato CAFCI' };
         // El VCP está en la moneda del fondo. Solo tenemos variación diaria y

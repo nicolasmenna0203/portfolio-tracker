@@ -18,6 +18,7 @@ import { formatMoney, formatPercent, formatFx } from './format';
 import { enviarMail } from './mail';
 import { calcularRevisionTecnica, type RevisionTecnica, type EstadoActivo, type Rol } from './revisionTecnica';
 import { briefDesdePayload, type BriefSemanal } from './briefSemanal';
+import { nombreEnBrief } from './variacionBrief';
 
 const TIPO_LABEL: Record<EventoCalendario['tipo'], string> = {
   dividendo: 'Dividendo',
@@ -458,6 +459,10 @@ function textoTecnico(r: RevisionTecnica): string[] {
 // Texto que redactó un modelo (ADR 0040): todo pasa por esc() y los links ya
 // vienen filtrados a http(s) por parsearBrief.
 
+// Roles del brief: los del plan más los que solo existen en el brief. La
+// cartera argentina va por grupo (ADR 0043) y se nombra con el del grupo.
+const ROL_LABEL_BRIEF: Record<string, string> = { ...ROL_LABEL, ARGENTINA: 'Argentina', OTROS: 'Otros' };
+
 function bloqueBrief(b: BriefSemanal): string {
   const tarjetas = b.activos.map((a, i) => {
     const filas = [
@@ -469,8 +474,8 @@ function bloqueBrief(b: BriefSemanal): string {
         : '',
     ].join('');
     return `<tr><td style="padding:12px 14px;background-color:${i % 2 === 1 ? C.cardAlt : C.card};border-top:${i === 0 ? '0' : `1px solid ${C.border}`}">
-      <span style="font-family:${MONO};font-size:13px;font-weight:700;color:${C.text}">${esc(a.ticker)}</span>
-      ${a.rol ? `<span style="font-family:${FONT};font-size:10px;color:${C.muted}">&nbsp;·&nbsp;${esc(ROL_LABEL[a.rol as Rol] ?? a.rol)}</span>` : ''}
+      <span style="font-family:${MONO};font-size:13px;font-weight:700;color:${C.text}">${esc(nombreEnBrief(a.ticker))}</span>
+      ${a.rol ? `<span style="font-family:${FONT};font-size:10px;color:${C.muted}">&nbsp;·&nbsp;${esc(ROL_LABEL_BRIEF[a.rol] ?? a.rol)}</span>` : ''}
       <div style="padding-top:6px">${filas}</div>
     </td></tr>`;
   }).join('');
@@ -491,7 +496,7 @@ function textoBrief(b: BriefSemanal): string[] {
   const lineas = [`LO IMPORTANTE DE LA SEMANA (al ${b.fecha})`, ''];
   if (b.resumen) lineas.push(b.resumen, '');
   for (const a of b.activos) {
-    lineas.push(`${a.ticker}${a.rol ? ` (${ROL_LABEL[a.rol as Rol] ?? a.rol})` : ''}`);
+    lineas.push(`${nombreEnBrief(a.ticker)}${a.rol ? ` (${ROL_LABEL_BRIEF[a.rol] ?? a.rol})` : ''}`);
     if (a.noticia) lineas.push(`  Qué pasó: ${a.noticia}`);
     if (a.fundamentales) lineas.push(`  Números: ${a.fundamentales}`);
     if (a.lectura) lineas.push(`  Para tu plan: ${a.lectura}`);

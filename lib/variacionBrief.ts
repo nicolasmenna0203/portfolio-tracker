@@ -2,6 +2,14 @@
 // movió en cada moneda en la semana del brief. Es la forma que devuelven
 // /api/variacion-semanal y su espejo de la demo; el cálculo vive en
 // lib/variacionSemanal.ts (ADR 0003).
+//
+// La cartera argentina entra al brief por grupo, no bono por bono (rol
+// ARGENTINA): una ficha por grupo de tasa (los de lib/bondMetrics.ts, ADR
+// 0004) y una para las acciones argentinas. El servidor le pone a cada
+// tenencia argentina su grupo y el mapa la suma bajo ese nombre, igual que a un
+// vehículo bajo su subyacente. Los FCI de renta fija (liquidez) quedan afuera:
+// no tienen variación semanal publicada ni noticias propias.
+// Decisión: docs/decisiones/0043-cartera-argentina-en-el-brief-por-grupo.md
 
 export interface VariacionBriefActivo {
   ticker: string;
@@ -10,6 +18,80 @@ export interface VariacionBriefActivo {
   variacionArs: number | null;
   /** Por qué no hay dato ("sin cotización", "sin serie 7d" de un FCI...). */
   nota?: string;
+  /** Solo en la cartera argentina: el grupo con el que la nombra el brief (GRUPOS_ARGENTINA). */
+  grupo?: string;
+}
+
+/** Rol del brief para la cartera argentina. */
+export const ROL_ARGENTINA = 'ARGENTINA';
+
+/**
+ * Grupos con los que el brief nombra a la cartera argentina: los tickers de
+ * sus fichas. Los de bonos son los grupos de tasa de lib/bondMetrics.ts.
+ */
+export const GRUPOS_ARGENTINA: Record<string, { corto: string; largo: string }> = {
+  CER:           { corto: 'CER',           largo: 'Bonos CER' },
+  ARS_TASA:      { corto: 'Tasa en pesos', largo: 'Bonos a tasa en pesos' },
+  DOLLAR_LINKED: { corto: 'Dólar linked',  largo: 'Bonos dólar linked' },
+  USD:           { corto: 'Soberanos USD', largo: 'Soberanos en dólares' },
+  BOPREAL:       { corto: 'BOPREAL',       largo: 'BOPREAL' },
+  ONS_USD:       { corto: 'ONs',           largo: 'Obligaciones negociables' },
+  ACCIONES_ARG:  { corto: 'Acciones ARG',  largo: 'Acciones argentinas' },
+  BONOS_ARG:     { corto: 'Otros bonos',   largo: 'Otros bonos argentinos' },
+};
+
+/** Grupo de un bono argentino sin grupo de tasa ni MONEDA reconocible. */
+export const GRUPO_BONOS_SIN_CLASIFICAR = 'BONOS_ARG';
+
+/**
+ * Grupo de tasa deducido de la columna MONEDA de Activos, para los bonos que
+ * no están en bonistas ni en BonosCalculoPropio (duales que bonistas no
+ * lista, la mayoría de las ONs). En dólares, una ON se distingue de un
+ * soberano por la "O" final de su especie en pesos, la convención de BYMA.
+ */
+export function grupoPorMoneda(ticker: string, moneda: string | undefined): string | null {
+  const m = (moneda ?? '').trim().toUpperCase();
+  if (m === 'CER') return 'CER';
+  if (m === 'ARS' || m === 'PESO' || m === 'BAD') return 'ARS_TASA';
+  if (m === 'DL') return 'DOLLAR_LINKED';
+  if (m === 'USD' || m === 'USDC') return /O$/i.test(ticker.trim()) ? 'ONS_USD' : 'USD';
+  return null;
+}
+
+/** Nombre para mostrar de un ticker del brief: el del grupo si es uno, si no el ticker. */
+export function nombreEnBrief(ticker: string, largo = true): string {
+  const g = GRUPOS_ARGENTINA[ticker.toUpperCase()];
+  return g ? (largo ? g.largo : g.corto) : ticker;
+}
+
+export function esGrupoArgentina(ticker: string): boolean {
+  return ticker.toUpperCase() in GRUPOS_ARGENTINA;
+}
+
+/**
+ * Qué parte de la cartera argentina es una tenencia: bonos (renta fija local
+ * que no es un FCI), acciones (renta variable local, sea acción o fondo) o
+ * nada (no es argentina, o es un FCI de liquidez).
+ */
+export function claseArgentina(t: { SECTOR_GEO?: string; RENTA?: string; TIPO?: string }): 'BONOS' | 'ACCIONES' | null {
+  if ((t.SECTOR_GEO ?? '').trim().toUpperCase() !== 'ARG') return null;
+  const renta = (t.RENTA ?? '').trim().toUpperCase();
+  if (renta.startsWith('VAR')) return 'ACCIONES';
+  if (renta !== 'FIJA' || (t.TIPO ?? '').trim().toUpperCase() === 'FCI') return null;
+  return 'BONOS';
+}
+
+/** Grupo del brief de una tenencia argentina, con el grupo de tasa de cada bono; null si no entra. */
+export function grupoArgentina(
+  t: { ticker: string; SECTOR_GEO?: string; RENTA?: string; TIPO?: string; MONEDA?: string },
+  gruposBonos: Map<string, string>,
+): string | null {
+  const clase = claseArgentina(t);
+  if (clase === 'ACCIONES') return 'ACCIONES_ARG';
+  if (clase === 'BONOS') {
+    return gruposBonos.get(t.ticker.toUpperCase()) ?? grupoPorMoneda(t.ticker, t.MONEDA) ?? GRUPO_BONOS_SIN_CLASIFICAR;
+  }
+  return null;
 }
 
 export interface VariacionBrief {
